@@ -26,6 +26,7 @@ https://github.com/user-attachments/assets/0b7aeead-cbdf-4928-ace3-aa3feea08628
 - [Integrations](#integrations)
   - [Screen readers](#screen-readers)
   - [Agents](#agents)
+  - [Terminals](#terminals)
 - [Ratatui](#ratatui)
 - [License](#license)
 - [Copyright](#copyright)
@@ -92,12 +93,13 @@ Here is how your semantic tree and actions will look in [Accerciser](https://wik
 - [`ratatui-recipe-mcp`](./examples/ratatui-recipe-mcp.rs): Task queue controlled by agents.
 - [`ratatui-sqlite-mcp`](./examples/ratatui-sqlite-mcp.rs): SQLite workbench controlled by agents.
 - [`ratatui-paint-mcp`](./examples/ratatui-paint-mcp.rs): Drawing canvas controlled by agents.
+- [`ratatui-pantry-osc508`](./examples/ratatui-pantry-osc508.rs): Pantry checklist exposed to the terminal.
 - [`ratatui-showcase`](./examples/ratatui-showcase.rs): The demo content shown in the video above.
 
 Run one with:
 
 ```bash
-cargo run --example <example-name> --features <mcp|atspi>
+cargo run --example <example-name> --features <mcp|atspi|osc508>
 
 # For example:
 cargo run --example ratatui-recipe-atspi --features atspi
@@ -169,6 +171,43 @@ let mut molerat = Molerat::<Message>::new_mcp("Notes")?;
 ```
 
 That's it! Your app is now agentic and can be controlled by your favorite agent.
+
+### Terminals
+
+You can use [OSC 508](https://osc508.github.io) to expose your UI/actions to the terminal your app runs in, which passes them on to screen readers and agents. It uses escape sequences, so it also works over SSH!
+
+> [!NOTE]
+> OSC 508 is a draft and needs a terminal that supports it. In other terminals, your app runs as usual.
+
+1. Enable `osc508` feature:
+
+```bash
+cargo add molerat --features osc508
+```
+
+2. Adjust your constructor to use OSC 508:
+
+```rust,ignore
+let mut molerat = Molerat::<Message>::new_osc508("Notes");
+```
+
+3. And then pass on what the terminal sends to your app:
+
+```rust,ignore
+if let Event::Sequence(sequence) = event {
+    molerat.handle_sequence(&sequence.to_bytes());
+}
+```
+
+`Event::Sequence` is not in a [Crossterm](https://github.com/crossterm-rs/crossterm) release yet. Until then, use the patched version:
+
+```toml
+[dependencies]
+crossterm = { version = "0.29.0", features = ["unknown-sequences"] }
+
+[patch.crates-io]
+crossterm = { git = "https://github.com/osc508/crossterm", branch = "osc508" }
+```
 
 ## Ratatui
 

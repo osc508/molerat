@@ -1,7 +1,7 @@
 # Accessibility
 
 Molerat helps terminal applications expose their interface to people using assistive technology
-and to software agents. It provides a semantic API with AT-SPI and MCP integrations.
+and to software agents. It provides a semantic API with AT-SPI, MCP, and OSC 508 integrations.
 
 ## Priorities
 
@@ -27,10 +27,11 @@ recordings, and disability disclosure are not required. If GitHub is a barrier, 
 
 - **AT-SPI:** Linux desktop environments with a working AT-SPI bus.
 - **MCP:** clients that can launch the `molerat-mcp` standard-input/output bridge.
+- **OSC 508:** terminals that support the draft protocol, for full-screen applications on Unix.
 
 ## Known limitations
 
 Molerat does not infer semantics from terminal cells. Application authors must keep the semantic
 tree aligned with the visible interface, so support varies between applications. Native
-screen-reader support currently relies on Linux AT-SPI; Windows and macOS adapters are not yet
-provided. The project has not undergone an independent accessibility audit.
+screen-reader support relies on Linux AT-SPI, or on the terminal where it supports OSC 508; Windows
+and macOS adapters are not yet provided. The project has not undergone an independent accessibility audit.

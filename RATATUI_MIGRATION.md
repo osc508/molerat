@@ -10,6 +10,8 @@ integrations:
 - **MCP** for agents, using `Molerat::new_mcp`.
 - **AT-SPI** for assistive technology on supported Unix desktops, using
   `Molerat::new_atspi`.
+- **OSC 508** for screen readers and agents, through a terminal that supports it, using
+  `Molerat::new_osc508`.
 
 Do not treat Molerat as a terminal-screen parser. Do not expose the rendered character buffer.
 Build the semantic tree directly from application state, next to the Ratatui rendering code.
@@ -25,8 +27,10 @@ Resolve the integration mode before editing:
 - If the request mentions agents, Codex, or MCP, use the `mcp` feature and `Molerat::new_mcp`.
 - If the request mentions accessibility, a screen reader, Orca, Accerciser, or AT-SPI, use the
   `atspi` feature and `Molerat::new_atspi`.
+- If the request mentions OSC 508 or the terminal, use the `osc508` feature and
+  `Molerat::new_osc508`.
 - If neither goal is stated and the surrounding task does not establish it, ask which integration
-  is wanted. Do not silently add both.
+  is wanted. Do not silently add several.
 
 Use the Molerat version requested by the user or already present in the repository. If neither is
 available, use the Git dependency shown below. Treat the checked-out Molerat API as authoritative
@@ -36,8 +40,8 @@ if it differs from a snippet in this guide.
 
 1. **Application state is the source of truth.** Ratatui rendering and Molerat publication must
    read the same state.
-2. **Reuse the existing message or action type.** Keyboard, mouse, AT-SPI, and MCP operations must
-   converge on the same update path.
+2. **Reuse the existing message or action type.** Keyboard, mouse, AT-SPI, MCP, and OSC 508
+   operations must converge on the same update path.
 3. **Publish a complete semantic tree.** `Molerat::publish` describes the current UI; it is not an
    incremental patch API.
 4. **Use stable, unique semantic keys.** Keys identify nodes across publications. They are not
@@ -122,14 +126,15 @@ the repository, preserve that versioning policy and enable the required feature.
 
 Choose the integration requested by the user:
 
-| Goal                        | Cargo feature | Constructor                           | Constructor result       |
-| --------------------------- | ------------- | ------------------------------------- | ------------------------ |
-| Agent control               | `mcp`         | `Molerat::<Message>::new_mcp(name)`   | `io::Result<Molerat<_>>` |
-| Screen-reader accessibility | `atspi`       | `Molerat::<Message>::new_atspi(name)` | `Molerat<_>`             |
+| Goal                        | Cargo feature | Constructor                            | Constructor result       |
+| --------------------------- | ------------- | -------------------------------------- | ------------------------ |
+| Agent control               | `mcp`         | `Molerat::<Message>::new_mcp(name)`    | `io::Result<Molerat<_>>` |
+| Screen-reader accessibility | `atspi`       | `Molerat::<Message>::new_atspi(name)`  | `Molerat<_>`             |
+| Accessibility via terminal  | `osc508`      | `Molerat::<Message>::new_osc508(name)` | `Molerat<_>`             |
 
 Enabling a feature only compiles the integration. The matching constructor activates it. The
-current API is intended for choosing MCP **or** AT-SPI at construction time; do not assume enabling
-both features activates both transports on one handle.
+current API is intended for choosing one integration at construction time; do not assume enabling
+several features activates several transports on one handle.
 
 The application does not need Tokio, Axum, an HTTP server, or its own IPC implementation. MCP
 transport and local IPC are managed by Molerat.
@@ -203,9 +208,9 @@ while !app.should_quit {
 }
 ```
 
-`Molerat::messages` drains messages produced by MCP or AT-SPI actions. Always poll it in the normal
-TUI loop and process the results on the TUI thread. Do not process application state inside an MCP
-worker or accessibility callback.
+`Molerat::messages` drains messages produced by MCP, AT-SPI, or OSC 508 actions. Always poll it in
+the normal TUI loop and process the results on the TUI thread. Do not process application state
+inside an MCP worker or accessibility callback.
 
 If the existing app uses an async event loop, preserve it. Poll `molerat.messages()` wherever local
 input messages are applied; no separate Molerat runtime is required.
@@ -560,6 +565,42 @@ To verify AT-SPI behavior on a supported Unix desktop:
 6. Change focus between the terminal and another application and confirm focus is reported.
 7. Confirm ordinary status changes are polite and alerts are reserved for urgent failures.
 
+## OSC 508-specific integration
+
+The terminal asks for the tree and requests actions with escape sequences, which arrive among the
+application's input. Crossterm needs its `unknown-sequences` feature to pass them on. It is not in a
+release yet, so patch Crossterm as shown in the [README](./README.md#terminals). Unpatched
+Crossterm 0.29 loses key presses after such a sequence, so do not use `new_osc508` with it.
+
+Create the handle inside `ratatui::run`, before reading any input, so that it is also dropped before
+the terminal is restored. Then forward the sequences from the existing event loop:
+
+```rust
+match event::read()? {
+    Event::Sequence(sequence) => {
+        molerat.handle_sequence(&sequence.to_bytes());
+    }
+    Event::Key(key) if key.is_press() => {
+        // Existing keyboard handling.
+    }
+    _ => {}
+}
+```
+
+If the application opens an editor or another program in the same terminal, call
+`Molerat::suspend` before leaving the alternate screen and `Molerat::resume` after entering it again.
+
+Set the bounds of the focused node and of nodes with actions, in terminal cells, so that screen
+readers can highlight them:
+
+```rust
+.with_accesskit(|node| node.set_bounds(cells(area)))
+```
+
+To verify OSC 508 behavior, run the application in a terminal that supports it with a screen reader
+on. Navigate the tree, trigger registered actions, and confirm that the shell prompt is clean after
+the application exits.
+
 ## Common mistakes to avoid
 
 - Publishing terminal cells, ANSI text, Braille plots, borders, or Unicode decorations.
@@ -618,7 +659,8 @@ Before finishing, verify all of the following:
 - [ ] Disabled, hidden, selected, expanded, toggled, and focused states match the visual UI.
 - [ ] Status and error announcements use appropriate live-region semantics.
 - [ ] Canvases/charts have a useful non-visual representation.
-- [ ] MCP changes appear in a subsequent `get_ui`, or AT-SPI changes appear in the inspector.
+- [ ] MCP changes appear in a subsequent `get_ui`, or AT-SPI changes appear in the inspector, or
+      OSC 508 changes are read from the terminal.
 - [ ] Existing visual behavior and local controls still work.
 - [ ] Formatting, Clippy, tests, and an interactive smoke test pass.
 
@@ -626,7 +668,7 @@ Before finishing, verify all of the following:
 
 When reporting completion, state:
 
-1. Which integration was added: MCP or AT-SPI.
+1. Which integration was added: MCP, AT-SPI, or OSC 508.
 2. Which application state and widgets are now exposed.
 3. Which keyboard operations gained semantic actions.
 4. Where `publish` and `messages` were integrated into the event loop.
