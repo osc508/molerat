@@ -1111,8 +1111,8 @@ dependencies = [
 
 [[package]]
 name = "osc508"
-version = "0.0.0"
-source = "git+https://github.com/osc508/rust#837177cc5c645c3eee3e0ec2524938430a594364"
+version = "0.1.0"
+source = "git+https://github.com/osc508/rust#538107f336b251fa6f9dc4bb4cd0aa248b67a170"
 dependencies = [
  "base64",
  "rustix",

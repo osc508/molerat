@@ -35,21 +35,33 @@ pub(crate) struct Osc508 {
     client: Client,
     /// The published semantic tree.
     nodes: Nodes,
+    /// The latest tree, for when the terminal asks for it between updates.
+    latest: Option<Tree>,
 }
 
 impl Osc508 {
-    /// Starts a session, or returns `None` if the terminal does not support OSC 508.
-    pub(crate) fn start(application: &str) -> Option<Self> {
-        let terminal = osc508::probe().terminal?.listen();
-        Some(Self {
-            client: Client::start(application, Some(terminal)),
+    /// Asks the terminal whether it supports OSC 508.
+    ///
+    /// The answer arrives through [`Osc508::handle_sequence`] and starts the session.
+    pub(crate) fn start(application: &str) -> Self {
+        Self {
+            client: Client::start(application),
             nodes: Nodes::default(),
-        })
+            latest: None,
+        }
     }
 
     /// Sends what has changed in the semantic tree.
     pub(crate) fn update(&mut self, update: &TreeUpdate) {
         if let Some(tree) = self.nodes.apply(update) {
+            self.latest = Some(tree);
+            self.publish();
+        }
+    }
+
+    /// Sends the latest tree if the terminal wants it and does not have it yet.
+    fn publish(&self) {
+        if let Some(tree) = &self.latest {
             // The terminal keeps the previous tree if this one exceeds its limits.
             let _ = self.client.publish(tree);
         }
@@ -57,7 +69,11 @@ impl Osc508 {
 
     /// Handles a sequence from the terminal and returns whether it belongs to OSC 508.
     pub(crate) fn handle_sequence(&self, sequence: &[u8]) -> bool {
-        self.client.hear(sequence)
+        let handled = self.client.feed(sequence);
+        if handled {
+            self.publish();
+        }
+        handled
     }
 
     /// Ends the session until [`Osc508::resume`] is called.
@@ -65,7 +81,7 @@ impl Osc508 {
         self.client.suspend();
     }
 
-    /// Starts a new session with the latest tree.
+    /// Starts a new session. The terminal asks for the latest tree if something reads it.
     pub(crate) fn resume(&self) {
         self.client.resume();
     }
@@ -210,14 +226,14 @@ fn keys(ids: &[NodeId]) -> Vec<String> {
 
 /// Converts an OSC 508 action to the AccessKit request that Molerat routes to the application.
 fn action_request(action: osc508::Action) -> Option<ActionRequest> {
-    let (name, data) = (action.name, action.data);
+    let name = action.name;
     let (action_kind, data) = if name == ActionName::Custom {
-        let id = i32::from(data.id?).checked_sub(1)?;
+        let id = i32::from(action.custom_id?).checked_sub(1)?;
         (Action::CustomAction, Some(ActionData::CustomAction(id)))
     } else {
-        let (action, _) = ACTIONS.iter().find(|(_, candidate)| *candidate == name)?;
-        let data = match action {
-            Action::SetValue => Some(match (data.value, data.num) {
+        let (kind, _) = ACTIONS.iter().find(|(_, candidate)| *candidate == name)?;
+        let data = match kind {
+            Action::SetValue => Some(match (action.value, action.num) {
                 (Some(value), _) => ActionData::Value(value.into()),
                 (None, Some(number)) => ActionData::NumericValue(number),
                 (None, None) => return None,
@@ -225,7 +241,7 @@ fn action_request(action: osc508::Action) -> Option<ActionRequest> {
             Action::ScrollUp | Action::ScrollDown => Some(ActionData::ScrollUnit(ScrollUnit::Page)),
             _ => None,
         };
-        (*action, data)
+        (*kind, data)
     };
     Some(ActionRequest {
         action: action_kind,
@@ -360,13 +376,10 @@ mod tests {
         molerat: &mut Molerat<M>,
         element: &Element,
         name: ActionName,
-        data: osc508::ActionData,
+        fill: impl FnOnce(&mut osc508::Action),
     ) -> Vec<M> {
-        let action = osc508::Action {
-            key: element.key.clone(),
-            name,
-            data,
-        };
+        let mut action = osc508::Action::new(&element.key, name);
+        fill(&mut action);
         if let Some(request) = action_request(action) {
             molerat.handle_action(request);
         }
@@ -476,35 +489,27 @@ mod tests {
         };
         assert_eq!((reset.id, reset.label.as_str()), (1, "Reset"));
 
-        let none = osc508::ActionData::default();
-        let text = osc508::ActionData {
-            value: Some("egg".into()),
-            ..none.clone()
-        };
-        let number = osc508::ActionData {
-            num: Some(3.0),
-            ..none.clone()
-        };
-        let custom = osc508::ActionData {
-            id: Some(reset.id),
-            ..none.clone()
-        };
-        let mut act = |element, name, data| act(&mut molerat, element, name, data);
         assert_eq!(
-            act(serve, ActionName::Click, none.clone()),
+            act(&mut molerat, serve, ActionName::Click, |_| ()),
             [Message::Serve]
         );
         assert_eq!(
-            act(filter, ActionName::SetValue, text),
+            act(&mut molerat, filter, ActionName::SetValue, |action| {
+                action.value = Some("egg".into());
+            }),
             [Message::Filter(Some(ActionData::Value("egg".into())))]
         );
         assert_eq!(
-            act(filter, ActionName::SetValue, number),
+            act(&mut molerat, filter, ActionName::SetValue, |action| {
+                action.num = Some(3.0);
+            }),
             [Message::Filter(Some(ActionData::NumericValue(3.0)))]
         );
-        assert_eq!(act(filter, ActionName::SetValue, none), []);
+        assert_eq!(act(&mut molerat, filter, ActionName::SetValue, |_| ()), []);
         assert_eq!(
-            act(&tree.root, ActionName::Custom, custom),
+            act(&mut molerat, &tree.root, ActionName::Custom, |action| {
+                action.custom_id = Some(reset.id);
+            }),
             [Message::Reset]
         );
     }

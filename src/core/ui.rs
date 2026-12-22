@@ -114,9 +114,9 @@ impl<M> Molerat<M> {
     /// The terminal passes the semantic tree on to screen readers and agents. If it does not support
     /// [OSC 508](https://osc508.github.io), this is the same as [`Molerat::new`].
     ///
-    /// Create the handle after entering the alternate screen and before reading any input, because
-    /// it asks the terminal for support and reads the answer. Drop it before leaving the alternate
-    /// screen. Pass the sequences the terminal sends to [`Molerat::handle_sequence`].
+    /// Create the handle once the terminal is in raw mode and shows the alternate screen, and drop it
+    /// before leaving either. It asks the terminal for support, and the answer comes with the other
+    /// sequences the terminal sends, which have to be passed to [`Molerat::handle_sequence`].
     ///
     /// AccessKit bounds are taken as terminal cells, counted from the top left of the screen. A tree
     /// that exceeds the terminal's limits is not sent, and the previous one stays in place.
@@ -134,7 +134,7 @@ impl<M> Molerat<M> {
     #[cfg(feature = "osc508")]
     pub fn new_osc508(name: impl Into<String>) -> Self {
         let mut molerat = Self::new(name);
-        molerat.osc508 = Osc508::start(&molerat.name);
+        molerat.osc508 = Some(Osc508::start(&molerat.name));
         molerat
     }
 
@@ -185,7 +185,7 @@ impl<M> Molerat<M> {
         }
     }
 
-    /// Starts the OSC 508 session again after [`Molerat::suspend`], with the latest semantic tree.
+    /// Starts the OSC 508 session again after [`Molerat::suspend`].
     #[cfg(feature = "osc508")]
     pub fn resume(&mut self) {
         if let Some(osc508) = &self.osc508 {
