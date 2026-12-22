@@ -394,7 +394,7 @@ checksum = "a31eee39dddec8330830986fcd7625edb5a24ec90ea038215273bbc3adb08ac6"
 [[package]]
 name = "crossterm"
 version = "0.29.0"
-source = "git+https://github.com/osc508/crossterm?branch=osc508#51580856ef3fe99f8d8beae9dad6a77863dfd094"
+source = "git+https://github.com/osc508/crossterm?branch=osc508#7b4844ee4708a03bd073e31c67b5070fa6199aef"
 dependencies = [
  "bitflags",
  "crossterm_winapi",
