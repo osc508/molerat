@@ -9,6 +9,8 @@ mod core;
 mod atspi;
 #[cfg(feature = "mcp")]
 mod mcp;
+#[cfg(feature = "osc508")]
+mod osc508;
 
 /// Re-export of [`accesskit`](https://docs.rs/accesskit/latest/accesskit/) for
 /// convenience.

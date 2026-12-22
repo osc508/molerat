@@ -3,6 +3,8 @@ use super::{action::Actions, node::Node};
 use crate::atspi::Atspi;
 #[cfg(feature = "mcp")]
 use crate::mcp::Endpoint;
+#[cfg(feature = "osc508")]
+use crate::osc508::Osc508;
 use accesskit::{
     ActionRequest, Live, Node as AccessNode, NodeId, Role, TreeId, TreeInfo, TreeUpdate,
 };
@@ -32,6 +34,9 @@ pub struct Molerat<M = ()> {
     /// Optional local endpoint serving semantic snapshots to the MCP facade.
     #[cfg(feature = "mcp")]
     mcp: Option<Endpoint>,
+    /// Optional OSC 508 session with the terminal.
+    #[cfg(feature = "osc508")]
+    osc508: Option<Osc508>,
 }
 
 impl<M> Molerat<M> {
@@ -57,6 +62,8 @@ impl<M> Molerat<M> {
             atspi: None,
             #[cfg(feature = "mcp")]
             mcp: None,
+            #[cfg(feature = "osc508")]
+            osc508: None,
         }
     }
 
@@ -100,6 +107,90 @@ impl<M> Molerat<M> {
         let mut molerat = Self::new(name);
         molerat.atspi = Some(Atspi::new(None));
         molerat
+    }
+
+    /// Creates an integration handle exposed to the terminal through OSC 508.
+    ///
+    /// The terminal passes the semantic tree on to screen readers and agents. If it does not support
+    /// [OSC 508](https://osc508.github.io), this is the same as [`Molerat::new`].
+    ///
+    /// Create the handle after entering the alternate screen and before reading any input, because
+    /// it asks the terminal for support and reads the answer. Drop it before leaving the alternate
+    /// screen. Pass the sequences the terminal sends to [`Molerat::handle_sequence`].
+    ///
+    /// AccessKit bounds are taken as terminal cells, counted from the top left of the screen. A tree
+    /// that exceeds the terminal's limits is not sent, and the previous one stays in place.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use molerat::Molerat;
+    ///
+    /// let mut molerat = Molerat::<()>::new_osc508("Tasks");
+    /// molerat.publish(|ui| {
+    ///     ui.status("status", "Ready");
+    /// });
+    /// ```
+    #[cfg(feature = "osc508")]
+    pub fn new_osc508(name: impl Into<String>) -> Self {
+        let mut molerat = Self::new(name);
+        molerat.osc508 = Osc508::start(&molerat.name);
+        molerat
+    }
+
+    /// Handles an escape sequence that the terminal sent to the application.
+    ///
+    /// Terminals use these to ask for the semantic tree and to request actions, which arrive through
+    /// [`Molerat::messages`]. Returns whether the sequence belongs to OSC 508, so it is safe to pass
+    /// on every sequence that the application does not handle itself.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use molerat::Molerat;
+    ///
+    /// let mut molerat = Molerat::<()>::new_osc508("Tasks");
+    /// assert!(molerat.handle_sequence(b"\x1b[?508;2y"));
+    /// ```
+    #[cfg(feature = "osc508")]
+    pub fn handle_sequence(&mut self, sequence: &[u8]) -> bool {
+        self.osc508
+            .as_ref()
+            .is_some_and(|osc508| osc508.handle_sequence(sequence))
+    }
+
+    /// Ends the OSC 508 session before another program, such as an editor, uses the terminal.
+    ///
+    /// Call this before leaving the alternate screen, while nothing else is reading input.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use molerat::Molerat;
+    ///
+    /// # fn main() -> std::io::Result<()> {
+    /// let mut molerat = Molerat::<()>::new_osc508("Tasks");
+    /// molerat.suspend();
+    /// // Leave the alternate screen.
+    /// std::process::Command::new("vi").status()?;
+    /// // Enter the alternate screen again.
+    /// molerat.resume();
+    /// # Ok(())
+    /// # }
+    /// ```
+    #[cfg(feature = "osc508")]
+    pub fn suspend(&mut self) {
+        if let Some(osc508) = &self.osc508 {
+            osc508.suspend();
+        }
+    }
+
+    /// Starts the OSC 508 session again after [`Molerat::suspend`], with the latest semantic tree.
+    #[cfg(feature = "osc508")]
+    pub fn resume(&mut self) {
+        if let Some(osc508) = &self.osc508 {
+            osc508.resume();
+        }
     }
 
     /// Updates whether the AT-SPI application window is focused.
@@ -238,7 +329,7 @@ impl<M> Molerat<M> {
 
     /// Drains the application messages produced by handled action requests.
     ///
-    /// Pending AT-SPI and MCP action requests are handled before messages are drained. This keeps
+    /// Pending AT-SPI, MCP, and OSC 508 action requests are handled before messages are drained. This keeps
     /// application action handlers on the TUI thread.
     ///
     /// # Examples
@@ -284,6 +375,16 @@ impl<M> Molerat<M> {
                 self.handle_action(request);
             }
         }
+        #[cfg(feature = "osc508")]
+        {
+            let requests = self
+                .osc508
+                .as_ref()
+                .map_or_else(Vec::new, Osc508::drain_actions);
+            for request in requests {
+                self.handle_action(request);
+            }
+        }
         self.messages.drain(..)
     }
 
@@ -296,6 +397,10 @@ impl<M> Molerat<M> {
         #[cfg(feature = "atspi")]
         if let Some(atspi) = &mut self.atspi {
             atspi.update(&update);
+        }
+        #[cfg(feature = "osc508")]
+        if let Some(osc508) = &mut self.osc508 {
+            osc508.update(&update);
         }
         self.last_update = Some(update);
     }
