@@ -394,7 +394,7 @@ checksum = "a31eee39dddec8330830986fcd7625edb5a24ec90ea038215273bbc3adb08ac6"
 [[package]]
 name = "crossterm"
 version = "0.29.0"
-source = "git+https://github.com/osc508/crossterm?branch=osc508#7b4844ee4708a03bd073e31c67b5070fa6199aef"
+source = "git+https://github.com/osc508/crossterm?branch=osc508#7519803989dc25056ec589e2738ef98b7af685df"
 dependencies = [
  "bitflags",
  "crossterm_winapi",
@@ -1111,10 +1111,11 @@ dependencies = [
 
 [[package]]
 name = "osc508"
-version = "0.1.0"
-source = "git+https://github.com/osc508/rust#538107f336b251fa6f9dc4bb4cd0aa248b67a170"
+version = "0.1.2"
+source = "git+https://github.com/osc508/rust#5803d93cb2ff60da89155542301e760d017a4743"
 dependencies = [
  "base64",
+ "crossterm_winapi",
  "rustix",
  "serde",
  "serde_json",
