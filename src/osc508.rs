@@ -2,7 +2,7 @@ use accesskit::{
     Action, ActionData, ActionRequest, Live, Node, NodeId, Role, ScrollUnit, Toggled, TreeId,
     TreeUpdate,
 };
-use osc508::{ActionName, Checked, Client, CustomAction, Element, Tree};
+use osc508::{ActionName, Bounds, Checked, Client, CustomAction, Element, Tree};
 use std::collections::{HashMap, HashSet};
 
 /// AccessKit actions that OSC 508 has a name for.
@@ -183,8 +183,11 @@ impl Nodes {
             row: node.row_index(),
             col: node.column_index(),
             live: node.live().map(live),
-            bounds: node.bounds().map(|bounds| {
-                [bounds.x0, bounds.y0, bounds.width(), bounds.height()].map(|cells| cells as u16)
+            bounds: node.bounds().map(|bounds| Bounds {
+                col: bounds.x0 as u16,
+                row: bounds.y0 as u16,
+                cols: bounds.width() as u16,
+                rows: bounds.height() as u16,
             }),
             labelled_by: keys(node.labelled_by()),
             described_by: keys(node.described_by()),
@@ -410,7 +413,13 @@ mod tests {
             (Some(90.0), Some(0.0), Some(180.0))
         );
         assert_eq!(status.live, Some(osc508::Live::Polite));
-        assert_eq!(status.bounds, Some([1, 2, 10, 1]));
+        let bounds = Bounds {
+            col: 1,
+            row: 2,
+            cols: 10,
+            rows: 1,
+        };
+        assert_eq!(status.bounds, Some(bounds));
         assert!(pin.protected);
     }
 
