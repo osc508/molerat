@@ -166,7 +166,7 @@ impl Nodes {
             disabled: node.is_disabled(),
             required: node.is_required(),
             invalid: node.invalid().is_some(),
-            protected: node.role() == Role::PasswordInput,
+            secret: node.role() == Role::PasswordInput,
             multiline: node.role() == Role::MultilineTextInput,
             multiselectable: node.is_multiselectable(),
             readonly: node.is_read_only(),
@@ -420,7 +420,7 @@ mod tests {
             rows: 1,
         };
         assert_eq!(status.bounds, Some(bounds));
-        assert!(pin.protected);
+        assert!(pin.secret);
     }
 
     #[test]
