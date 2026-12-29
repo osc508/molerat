@@ -50,7 +50,7 @@ serde = { version = "1.0.228", optional = true, features = ["derive"] }
 serde_json = { version = "1.0.145", optional = true }
 tokio = { version = "1.47.1", optional = true, features = ["io-std", "macros", "rt-multi-thread", "sync", "time"] }
 # OSC 508 via its Rust library: https://osc508.github.io
-osc508 = { git = "https://github.com/osc508/rust", optional = true }
+osc508 = { version = "0.4.0", optional = true }
 
 [dev-dependencies]
 # Passes the sequences it does not know on to the application, which OSC 508 needs
