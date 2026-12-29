@@ -1111,8 +1111,8 @@ dependencies = [
 
 [[package]]
 name = "osc508"
-version = "0.2.0"
-source = "git+https://github.com/osc508/rust#655bee59378b16c466723ae805c71add3b3de092"
+version = "0.4.0"
+source = "git+https://github.com/osc508/rust#e6b64e01e773e5a19348e419c351d315727b4019"
 dependencies = [
  "base64",
  "crossterm_winapi",

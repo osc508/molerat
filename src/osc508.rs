@@ -2,7 +2,7 @@ use accesskit::{
     Action, ActionData, ActionRequest, Live, Node, NodeId, Role, ScrollUnit, Toggled, TreeId,
     TreeUpdate,
 };
-use osc508::{ActionName, Bounds, Checked, Client, CustomAction, Element, Tree};
+use osc508::{ActionKind, ActionName, Bounds, Checked, Client, CustomAction, Element, Tree};
 use std::collections::{HashMap, HashSet};
 
 /// AccessKit actions that OSC 508 has a name for.
@@ -150,7 +150,6 @@ impl Nodes {
         let position = node.position_in_set();
         let mut element = Element {
             children,
-            role,
             label: node.label().map(str::to_owned),
             value: node.value().map(str::to_owned),
             description: node.description().map(str::to_owned),
@@ -193,7 +192,7 @@ impl Nodes {
             described_by: keys(node.described_by()),
             controls: keys(node.controls()),
             active_descendant: node.active_descendant().map(key),
-            ..Element::new(key(id))
+            ..Element::new(role, key(id))
         };
         if !node.is_disabled() {
             element.actions = ACTIONS
@@ -229,22 +228,31 @@ fn keys(ids: &[NodeId]) -> Vec<String> {
 
 /// Converts an OSC 508 action to the AccessKit request that Molerat routes to the application.
 fn action_request(action: osc508::Action) -> Option<ActionRequest> {
-    let name = action.name;
-    let (action_kind, data) = if name == ActionName::Custom {
-        let id = i32::from(action.custom_id?).checked_sub(1)?;
-        (Action::CustomAction, Some(ActionData::CustomAction(id)))
-    } else {
-        let (kind, _) = ACTIONS.iter().find(|(_, candidate)| *candidate == name)?;
-        let data = match kind {
-            Action::SetValue => Some(match (action.value, action.num) {
-                (Some(value), _) => ActionData::Value(value.into()),
-                (None, Some(number)) => ActionData::NumericValue(number),
-                (None, None) => return None,
-            }),
-            Action::ScrollUp | Action::ScrollDown => Some(ActionData::ScrollUnit(ScrollUnit::Page)),
-            _ => None,
-        };
-        (*kind, data)
+    let (action_kind, data) = match action.kind {
+        ActionKind::Click => (Action::Click, None),
+        ActionKind::Focus => (Action::Focus, None),
+        ActionKind::Expand => (Action::Expand, None),
+        ActionKind::Collapse => (Action::Collapse, None),
+        ActionKind::Increment => (Action::Increment, None),
+        ActionKind::Decrement => (Action::Decrement, None),
+        ActionKind::ScrollIntoView => (Action::ScrollIntoView, None),
+        ActionKind::ScrollUp => (
+            Action::ScrollUp,
+            Some(ActionData::ScrollUnit(ScrollUnit::Page)),
+        ),
+        ActionKind::ScrollDown => (
+            Action::ScrollDown,
+            Some(ActionData::ScrollUnit(ScrollUnit::Page)),
+        ),
+        ActionKind::ShowContextMenu => (Action::ShowContextMenu, None),
+        ActionKind::SetValue(text) => (Action::SetValue, Some(ActionData::Value(text.into()))),
+        ActionKind::SetNumber(number) => (Action::SetValue, Some(ActionData::NumericValue(number))),
+        // Molerat counts from zero, and OSC 508 from one.
+        ActionKind::Custom(id) => (
+            Action::CustomAction,
+            Some(ActionData::CustomAction(i32::from(id).checked_sub(1)?)),
+        ),
+        _ => return None,
     };
     Some(ActionRequest {
         action: action_kind,
@@ -375,15 +383,8 @@ mod tests {
     }
 
     /// Sends an action to an element the way a terminal would.
-    fn act<M>(
-        molerat: &mut Molerat<M>,
-        element: &Element,
-        name: ActionName,
-        fill: impl FnOnce(&mut osc508::Action),
-    ) -> Vec<M> {
-        let mut action = osc508::Action::new(&element.key, name);
-        fill(&mut action);
-        if let Some(request) = action_request(action) {
+    fn act<M>(molerat: &mut Molerat<M>, element: &Element, kind: ActionKind) -> Vec<M> {
+        if let Some(request) = action_request(osc508::Action::new(&element.key, kind)) {
             molerat.handle_action(request);
         }
         molerat.messages().collect()
@@ -499,26 +500,19 @@ mod tests {
         assert_eq!((reset.id, reset.label.as_str()), (1, "Reset"));
 
         assert_eq!(
-            act(&mut molerat, serve, ActionName::Click, |_| ()),
+            act(&mut molerat, serve, ActionKind::Click),
             [Message::Serve]
         );
         assert_eq!(
-            act(&mut molerat, filter, ActionName::SetValue, |action| {
-                action.value = Some("egg".into());
-            }),
+            act(&mut molerat, filter, ActionKind::SetValue("egg".into())),
             [Message::Filter(Some(ActionData::Value("egg".into())))]
         );
         assert_eq!(
-            act(&mut molerat, filter, ActionName::SetValue, |action| {
-                action.num = Some(3.0);
-            }),
+            act(&mut molerat, filter, ActionKind::SetNumber(3.0)),
             [Message::Filter(Some(ActionData::NumericValue(3.0)))]
         );
-        assert_eq!(act(&mut molerat, filter, ActionName::SetValue, |_| ()), []);
         assert_eq!(
-            act(&mut molerat, &tree.root, ActionName::Custom, |action| {
-                action.custom_id = Some(reset.id);
-            }),
+            act(&mut molerat, &tree.root, ActionKind::Custom(reset.id)),
             [Message::Reset]
         );
     }
